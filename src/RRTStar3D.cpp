@@ -1,98 +1,126 @@
+// src/RRTStar3D.cpp
 #include "RRTStar3D.hpp"
-#include <random>
-#include <limits>
 #include <algorithm>
+#include <limits>
+#include <random>
+#include <stdexcept>
 
-RRTStar3D::RRTStar3D(const Eigen::Vector3d& min_bounds, const Eigen::Vector3d& max_bounds, 
-                     const std::vector<SphereObstacle>& obstacles, double step_size, double search_radius)
-    : min_b_(min_bounds), max_b_(max_bounds), obstacles_(obstacles), step_size_(step_size), search_radius_(search_radius) {}
+RRTStar3D::RRTStar3D(const Kinematics6DOF& robot,
+                     const Eigen::VectorXd& q_min,
+                     const Eigen::VectorXd& q_max,
+                     const std::vector<SphereObstacle>& obstacles,
+                     double step_size,
+                     double search_radius,
+                     double safety_margin)
+    : robot_(robot),
+      q_min_(q_min),
+      q_max_(q_max),
+      obstacles_(obstacles),
+      step_size_(step_size),
+      search_radius_(search_radius),
+      safety_margin_(safety_margin) {
+    if (q_min_.size() != 6 || q_max_.size() != 6) {
+        throw std::invalid_argument("q_min and q_max must have size 6");
+    }
+}
 
-bool RRTStar3D::isCollisionFree(const Eigen::Vector3d& p1, const Eigen::Vector3d& p2) const {
-    int steps = 15;
+bool RRTStar3D::isConfigMotionCollisionFree(const Eigen::VectorXd& q1, const Eigen::VectorXd& q2) const {
+    double dist = (q2 - q1).norm();
+    int steps = std::max(8, static_cast<int>(std::ceil(dist / 0.05)));
+
     for (int i = 0; i <= steps; ++i) {
-        double t = static_cast<double>(i) / steps;
-        Eigen::Vector3d pt = p1 + t * (p2 - p1);
-        for (const auto& obs : obstacles_) {
-            if ((pt - obs.center).norm() <= obs.radius + 0.02) { // Thêm 2cm biên an toàn
-                return false;
-            }
+        double t = static_cast<double>(i) / static_cast<double>(steps);
+        Eigen::VectorXd q_interp = q1 + t * (q2 - q1);
+        if (robot_.checkWholeBodyCollision(q_interp, obstacles_, safety_margin_)) {
+            return false;
         }
     }
     return true;
 }
 
-Eigen::Vector3d RRTStar3D::sampleFree() const {
+Eigen::VectorXd RRTStar3D::sampleRandomConfig() const {
     static std::mt19937 gen(42);
-    std::uniform_real_distribution<double> dist_x(min_b_.x(), max_b_.x());
-    std::uniform_real_distribution<double> dist_y(min_b_.y(), max_b_.y());
-    std::uniform_real_distribution<double> dist_z(min_b_.z(), max_b_.z());
-    return Eigen::Vector3d(dist_x(gen), dist_y(gen), dist_z(gen));
+    Eigen::VectorXd q_rand(6);
+    for (int i = 0; i < 6; ++i) {
+        std::uniform_real_distribution<double> dist(q_min_(i), q_max_(i));
+        q_rand(i) = dist(gen);
+    }
+    return q_rand;
 }
 
-std::vector<Eigen::Vector3d> RRTStar3D::plan(const Eigen::Vector3d& start, const Eigen::Vector3d& goal, int max_iters) {
-    std::vector<RRTNode> tree = {{start, -1, 0.0}};
+std::vector<Eigen::VectorXd> RRTStar3D::planJointSpace(const Eigen::VectorXd& q_start,
+                                                         const Eigen::VectorXd& q_goal,
+                                                         int max_iters) {
+    if (robot_.checkWholeBodyCollision(q_start, obstacles_, safety_margin_) ||
+        robot_.checkWholeBodyCollision(q_goal, obstacles_, safety_margin_)) {
+        return {};
+    }
+
+    std::vector<RRTJointNode> tree;
+    tree.push_back({q_start, -1, 0.0});
     int goal_idx = -1;
 
     for (int iter = 0; iter < max_iters; ++iter) {
-        Eigen::Vector3d rand_pt = (iter % 10 == 0) ? goal : sampleFree();
+        Eigen::VectorXd q_sample = (iter % 10 == 0) ? q_goal : sampleRandomConfig();
 
-        // Tìm node gần nhất
         int nearest_idx = 0;
         double min_dist = std::numeric_limits<double>::max();
         for (size_t i = 0; i < tree.size(); ++i) {
-            double d = (tree[i].pos - rand_pt).norm();
+            double d = (tree[i].q - q_sample).norm();
             if (d < min_dist) {
                 min_dist = d;
-                nearest_idx = i;
+                nearest_idx = static_cast<int>(i);
             }
         }
 
-        // Mở rộng cây theo step_size
-        Eigen::Vector3d dir = (rand_pt - tree[nearest_idx].pos).normalized();
-        Eigen::Vector3d new_pos = tree[nearest_idx].pos + std::min(step_size_, min_dist) * dir;
+        if (min_dist < 1e-9) continue;
 
-        if (!isCollisionFree(tree[nearest_idx].pos, new_pos)) continue;
+        Eigen::VectorXd dir = (q_sample - tree[nearest_idx].q) / min_dist;
+        Eigen::VectorXd q_new = tree[nearest_idx].q + std::min(step_size_, min_dist) * dir;
 
-        // RRT*: Tìm node cha tối ưu nhất trong bán kính search_radius
+        if (!isConfigMotionCollisionFree(tree[nearest_idx].q, q_new)) {
+            continue;
+        }
+
         int best_parent = nearest_idx;
-        double min_cost = tree[nearest_idx].cost + (new_pos - tree[nearest_idx].pos).norm();
+        double min_cost = tree[nearest_idx].cost + (q_new - tree[nearest_idx].q).norm();
         std::vector<int> near_indices;
 
         for (size_t i = 0; i < tree.size(); ++i) {
-            double d = (tree[i].pos - new_pos).norm();
+            double d = (tree[i].q - q_new).norm();
             if (d <= search_radius_) {
-                near_indices.push_back(i);
-                if (isCollisionFree(tree[i].pos, new_pos) && tree[i].cost + d < min_cost) {
-                    best_parent = i;
+                near_indices.push_back(static_cast<int>(i));
+                if (isConfigMotionCollisionFree(tree[i].q, q_new) && tree[i].cost + d < min_cost) {
+                    best_parent = static_cast<int>(i);
                     min_cost = tree[i].cost + d;
                 }
             }
         }
 
-        int new_idx = tree.size();
-        tree.push_back({new_pos, best_parent, min_cost});
+        int new_idx = static_cast<int>(tree.size());
+        tree.push_back({q_new, best_parent, min_cost});
 
-        // Rewire (nối lại dây các node lân cận nếu đi qua new_idx ngắn hơn)
         for (int idx : near_indices) {
-            double d = (tree[idx].pos - new_pos).norm();
-            if (isCollisionFree(new_pos, tree[idx].pos) && min_cost + d < tree[idx].cost) {
+            double d = (tree[idx].q - q_new).norm();
+            if (isConfigMotionCollisionFree(q_new, tree[idx].q) && min_cost + d < tree[idx].cost) {
                 tree[idx].parent = new_idx;
                 tree[idx].cost = min_cost + d;
             }
         }
 
-        if ((new_pos - goal).norm() < step_size_ && isCollisionFree(new_pos, goal)) {
-            goal_idx = tree.size();
-            tree.push_back({goal, new_idx, min_cost + (goal - new_pos).norm()});
+        if ((q_new - q_goal).norm() <= step_size_ && isConfigMotionCollisionFree(q_new, q_goal)) {
+            double final_cost = min_cost + (q_goal - q_new).norm();
+            goal_idx = static_cast<int>(tree.size());
+            tree.push_back({q_goal, new_idx, final_cost});
             break;
         }
     }
 
-    std::vector<Eigen::Vector3d> path;
+    std::vector<Eigen::VectorXd> path;
     if (goal_idx != -1) {
         int curr = goal_idx;
         while (curr != -1) {
-            path.push_back(tree[curr].pos);
+            path.push_back(tree[curr].q);
             curr = tree[curr].parent;
         }
         std::reverse(path.begin(), path.end());
