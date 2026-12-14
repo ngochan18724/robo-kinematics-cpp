@@ -1,12 +1,17 @@
 import matplotlib
 matplotlib.use("Agg")
 
+import os
+import sys
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 
-df = pd.read_csv("build/trajectory.csv")
+csv_path = sys.argv[1] if len(sys.argv) > 1 else (
+    "build/trajectory.csv" if os.path.exists("build/trajectory.csv") else "trajectory.csv"
+)
+df = pd.read_csv(csv_path)
 
 fig = plt.figure(figsize=(8, 6))
 ax = fig.add_subplot(111, projection="3d")
