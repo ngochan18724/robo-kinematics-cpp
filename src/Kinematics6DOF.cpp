@@ -1,4 +1,3 @@
-// src/Kinematics6DOF.cpp
 #include "Kinematics6DOF.hpp"
 #include <algorithm>
 #include <cmath>
@@ -29,7 +28,7 @@ std::vector<Eigen::Vector3d> Kinematics6DOF::getJointPositions(const Eigen::Vect
     positions.reserve(dh_.size() + 1);
 
     Eigen::Matrix4d T = Eigen::Matrix4d::Identity();
-    positions.push_back(T.block<3, 1>(0, 3)); // Base (j0)
+    positions.push_back(T.block<3, 1>(0, 3)); // j0: Base
 
     for (size_t i = 0; i < dh_.size(); ++i) {
         T = T * dhTransform(dh_[i].a, dh_[i].alpha, dh_[i].d, dh_[i].theta + q(i));
@@ -125,7 +124,7 @@ bool Kinematics6DOF::checkWholeBodyCollision(const Eigen::VectorXd& q,
             double dist = pointToSegmentDistance(obs.center, p_start, p_end);
             double min_allowed = obs.radius + link_r + safety_margin;
             if (dist <= min_allowed) {
-                return true; // Va chạm tại khâu i
+                return true;
             }
         }
     }
