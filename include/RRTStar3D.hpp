@@ -1,4 +1,3 @@
-// include/RRTStar3D.hpp
 #pragma once
 #include <Eigen/Dense>
 #include <vector>
@@ -16,14 +15,13 @@ public:
               const Eigen::VectorXd& q_min,
               const Eigen::VectorXd& q_max,
               const std::vector<SphereObstacle>& obstacles,
-              double step_size = 0.15,
-              double search_radius = 0.35,
+              double step_size = 0.20,
+              double search_radius = 0.40,
               double safety_margin = 0.02);
 
-    // Lập kế hoạch quỹ đạo góc khớp từ q_start đến q_goal, tránh va chạm toàn thân
     std::vector<Eigen::VectorXd> planJointSpace(const Eigen::VectorXd& q_start,
                                                 const Eigen::VectorXd& q_goal,
-                                                int max_iters = 4000);
+                                                int max_iters = 8000);
 
 private:
     const Kinematics6DOF& robot_;
