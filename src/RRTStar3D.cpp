@@ -1,6 +1,6 @@
-// src/RRTStar3D.cpp
 #include "RRTStar3D.hpp"
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <random>
 #include <stdexcept>
