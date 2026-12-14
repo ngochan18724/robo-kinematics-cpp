@@ -1,6 +1,7 @@
-#include <iostream>
-#include <cmath>
+// tests/test_kinematics_rrt.cpp
 #include <cassert>
+#include <cmath>
+#include <iostream>
 #include <vector>
 #include <Eigen/Dense>
 #include "Kinematics6DOF.hpp"
@@ -19,16 +20,15 @@ std::vector<DHParam> makeDefaultDH() {
     };
 }
 
+std::vector<double> makeDefaultRadii() {
+    return {0.035, 0.03, 0.028, 0.025, 0.022, 0.02};
+}
+
 void testForwardKinematics() {
-    Kinematics6DOF robot(makeDefaultDH());
+    Kinematics6DOF robot(makeDefaultDH(), makeDefaultRadii());
     Eigen::VectorXd q = Eigen::VectorXd::Zero(6);
     Eigen::Matrix4d T = robot.forwardKinematics(q);
 
-    // Khi q = 0:
-    // Khâu 1 xoắn pi/2 -> trục z1 hướng theo +y, d1 = 0.15
-    // Khâu 2 dài 0.35 -> x = 0.35, z = 0.15
-    // Khâu 3 dài 0.30 -> x = 0.65, z = 0.15
-    // Khâu 4 có d4 = 0.10 theo +y, khâu 5 có d5 = 0.10 theo -z, khâu 6 có d6 = 0.08 theo +y
     Eigen::Vector3d expected_pos(0.65, 0.18, 0.05);
     double pos_err = (T.block<3, 1>(0, 3) - expected_pos).norm();
 
@@ -37,7 +37,7 @@ void testForwardKinematics() {
 }
 
 void testInverseKinematics() {
-    Kinematics6DOF robot(makeDefaultDH());
+    Kinematics6DOF robot(makeDefaultDH(), makeDefaultRadii());
     Eigen::Vector3d target_pos(0.35, 0.25, 0.35);
     Eigen::Matrix3d target_rot = Eigen::Matrix3d::Identity();
 
@@ -60,41 +60,46 @@ void testInverseKinematics() {
               << ", rot_err = " << rot_err << " rad)\n";
 }
 
-void testRRTStar3D() {
+void testWholeBodyCollisionAndRRTStar() {
+    Kinematics6DOF robot(makeDefaultDH(), makeDefaultRadii());
+
+    // Kiểm tra khoảng cách điểm tới đoạn thẳng
+    double d_mid = Kinematics6DOF::pointToSegmentDistance(
+        Eigen::Vector3d(0.5, 0.2, 0.0),
+        Eigen::Vector3d(0.0, 0.0, 0.0),
+        Eigen::Vector3d(1.0, 0.0, 0.0)
+    );
+    assert(std::abs(d_mid - 0.2) < 1e-6 && "Midpoint segment distance mismatch");
+
+    // Vật cản đặt gần khu vực hoạt động
     std::vector<SphereObstacle> obstacles = {
-        {Eigen::Vector3d(0.35, 0.0, 0.35), 0.12}
+        {Eigen::Vector3d(0.35, 0.0, 0.22), 0.09}
     };
     double safety_margin = 0.02;
 
-    RRTStar3D planner(
-        Eigen::Vector3d(-0.6, -0.6, 0.05),
-        Eigen::Vector3d(0.6, 0.6, 0.8),
-        obstacles,
-        0.04,
-        0.15
-    );
+    // Cấu hình khi q = 0 có cánh tay duỗi thẳng ngang qua vùng vật cản
+    Eigen::VectorXd q_zero = Eigen::VectorXd::Zero(6);
+    assert(robot.checkWholeBodyCollision(q_zero, obstacles, safety_margin) &&
+           "Expected collision detection for stretched arm near obstacle");
 
-    Eigen::Vector3d start_pos(0.35, -0.35, 0.35);
-    Eigen::Vector3d goal_pos(0.35,  0.35, 0.35);
+    Eigen::VectorXd q_min = Eigen::VectorXd::Constant(6, -M_PI);
+    Eigen::VectorXd q_max = Eigen::VectorXd::Constant(6,  M_PI);
+    RRTStar3D planner(robot, q_min, q_max, obstacles, 0.15, 0.35, safety_margin);
 
-    auto path = planner.plan(start_pos, goal_pos, 4000);
-    assert(!path.empty() && "RRT* failed to find a valid path");
-    assert((path.front() - start_pos).norm() < 1e-6 && "Path must start at start_pos");
-    assert((path.back() - goal_pos).norm() < 1e-6 && "Path must end at goal_pos");
+    Eigen::VectorXd q_start(6);
+    q_start << -0.5, -0.8, 1.1, -0.3, 1.4, 0.0;
+    Eigen::VectorXd q_goal(6);
+    q_goal <<  0.5, -0.8, 1.1, -0.3, 1.4, 0.0;
 
-    // Kiểm tra các điểm lấy mẫu trên từng đoạn không va chạm vật cản
-    for (size_t i = 0; i + 1 < path.size(); ++i) {
-        for (int s = 0; s <= 15; ++s) {
-            double t = static_cast<double>(s) / 15.0;
-            Eigen::Vector3d pt = path[i] + t * (path[i + 1] - path[i]);
-            for (const auto& obs : obstacles) {
-                double dist = (pt - obs.center).norm();
-                assert(dist > obs.radius + safety_margin && "Path collided with obstacle");
-            }
-        }
+    auto path = planner.planJointSpace(q_start, q_goal, 5000);
+    assert(!path.empty() && "RRT* failed to find a whole-body collision-free path");
+
+    for (const auto& q_wp : path) {
+        assert(!robot.checkWholeBodyCollision(q_wp, obstacles, safety_margin) &&
+               "Waypoint on planned path collided with obstacle");
     }
 
-    std::cout << "[PASS] testRRTStar3D (waypoints = " << path.size() << ")\n";
+    std::cout << "[PASS] testWholeBodyCollisionAndRRTStar (waypoints = " << path.size() << ")\n";
 }
 
 } // namespace
@@ -102,7 +107,7 @@ void testRRTStar3D() {
 int main() {
     testForwardKinematics();
     testInverseKinematics();
-    testRRTStar3D();
-    std::cout << "ALL KINEMATICS & RRT* UNIT TESTS PASSED!\n";
+    testWholeBodyCollisionAndRRTStar();
+    std::cout << "ALL WHOLE-BODY KINEMATICS & RRT* UNIT TESTS PASSED!\n";
     return 0;
 }
