@@ -1,16 +1,28 @@
-name: Build C++ & Generate Simulation GIF
+name: Build C++ & Update Simulation GIF
 
 on:
   push:
-    branches: [ "main" ]
-  workflow_dispatch: # Cho phép bấm chạy thủ công ngay trên tab Actions của GitHub
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "include/**"
+      - "scripts/**"
+      - "CMakeLists.txt"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: simulation-gif-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   run-simulation:
     runs-on: ubuntu-latest
+    # Chặn thêm một lớp nếu commit trước đó mang nhãn tự động cập nhật GIF
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !startsWith(github.event.head_commit.message, 'chore(sim): auto-update simulation.gif')"
 
     steps:
       - name: Checkout repository
@@ -48,12 +60,19 @@ jobs:
           name: robot-simulation-gif
           path: build/simulation.gif
 
-      - name: Commit updated simulation.gif to repo (optional)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Commit updated simulation.gif to main
         run: |
           cp build/simulation.gif simulation.gif
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add simulation.gif
-          git commit -m "chore: update simulation.gif" || exit 0
-          git push
+
+          # Chỉ commit nếu nội dung simulation.gif thực sự thay đổi
+          if git diff --staged --quiet; then
+            echo "Khong co thay doi tren simulation.gif, bo qua commit."
+            exit 0
+          fi
+
+          git commit -m "chore(sim): auto-update simulation.gif [skip ci]"
+          git pull --rebase origin main
+          git push origin main
