@@ -1,0 +1,59 @@
+name: Build C++ & Generate Simulation GIF
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch: # Cho phép bấm chạy thủ công ngay trên tab Actions của GitHub
+
+permissions:
+  contents: write
+
+jobs:
+  run-simulation:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install C++ build tools and Eigen3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libeigen3-dev
+
+      - name: Build and run C++ simulation
+        run: |
+          mkdir -p build
+          cd build
+          cmake ..
+          make -j$(nproc)
+          ./robo_sim
+
+      - name: Set up Python and visualization dependencies
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python packages
+        run: pip install pandas numpy matplotlib pillow
+
+      - name: Generate simulation.gif
+        run: |
+          python3 scripts/visualize.py
+          mv simulation.gif build/simulation.gif
+
+      - name: Upload simulation.gif as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: robot-simulation-gif
+          path: build/simulation.gif
+
+      - name: Commit updated simulation.gif to repo (optional)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          cp build/simulation.gif simulation.gif
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add simulation.gif
+          git commit -m "chore: update simulation.gif" || exit 0
+          git push
