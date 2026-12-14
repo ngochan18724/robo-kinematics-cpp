@@ -1,31 +1,39 @@
+// include/RRTStar3D.hpp
 #pragma once
 #include <Eigen/Dense>
 #include <vector>
+#include "Kinematics6DOF.hpp"
 
-struct SphereObstacle {
-    Eigen::Vector3d center;
-    double radius;
-};
-
-struct RRTNode {
-    Eigen::Vector3d pos;
+struct RRTJointNode {
+    Eigen::VectorXd q;
     int parent;
     double cost;
 };
 
 class RRTStar3D {
 public:
-    RRTStar3D(const Eigen::Vector3d& min_bounds, const Eigen::Vector3d& max_bounds, 
-              const std::vector<SphereObstacle>& obstacles, double step_size = 0.05, double search_radius = 0.15);
+    RRTStar3D(const Kinematics6DOF& robot,
+              const Eigen::VectorXd& q_min,
+              const Eigen::VectorXd& q_max,
+              const std::vector<SphereObstacle>& obstacles,
+              double step_size = 0.15,
+              double search_radius = 0.35,
+              double safety_margin = 0.02);
 
-    std::vector<Eigen::Vector3d> plan(const Eigen::Vector3d& start, const Eigen::Vector3d& goal, int max_iters = 3000);
+    // Lập kế hoạch quỹ đạo góc khớp từ q_start đến q_goal, tránh va chạm toàn thân
+    std::vector<Eigen::VectorXd> planJointSpace(const Eigen::VectorXd& q_start,
+                                                const Eigen::VectorXd& q_goal,
+                                                int max_iters = 4000);
 
 private:
-    Eigen::Vector3d min_b_, max_b_;
+    const Kinematics6DOF& robot_;
+    Eigen::VectorXd q_min_;
+    Eigen::VectorXd q_max_;
     std::vector<SphereObstacle> obstacles_;
     double step_size_;
     double search_radius_;
+    double safety_margin_;
 
-    bool isCollisionFree(const Eigen::Vector3d& p1, const Eigen::Vector3d& p2) const;
-    Eigen::Vector3d sampleFree() const;
+    bool isConfigMotionCollisionFree(const Eigen::VectorXd& q1, const Eigen::VectorXd& q2) const;
+    Eigen::VectorXd sampleRandomConfig() const;
 };
