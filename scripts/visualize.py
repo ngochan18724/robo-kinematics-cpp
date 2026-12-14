@@ -1,7 +1,15 @@
+import matplotlib
+matplotlib.use("Agg")  # Bắt buộc cho môi trường không có giao diện đồ họa (GitHub Actions)
+
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
+
+df = pd.read_csv("build/trajectory.csv")
+...
+ani.save("simulation.gif", writer="pillow", fps=12)
+
 
 # Đọc dữ liệu quỹ đạo từ C++
 df = pd.read_csv("trajectory.csv")
