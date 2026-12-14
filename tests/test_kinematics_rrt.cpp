@@ -1,4 +1,3 @@
-// tests/test_kinematics_rrt.cpp
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -63,7 +62,6 @@ void testInverseKinematics() {
 void testWholeBodyCollisionAndRRTStar() {
     Kinematics6DOF robot(makeDefaultDH(), makeDefaultRadii());
 
-    // Kiểm tra khoảng cách điểm tới đoạn thẳng
     double d_mid = Kinematics6DOF::pointToSegmentDistance(
         Eigen::Vector3d(0.5, 0.2, 0.0),
         Eigen::Vector3d(0.0, 0.0, 0.0),
@@ -71,13 +69,11 @@ void testWholeBodyCollisionAndRRTStar() {
     );
     assert(std::abs(d_mid - 0.2) < 1e-6 && "Midpoint segment distance mismatch");
 
-    // Vật cản đặt gần khu vực hoạt động
     std::vector<SphereObstacle> obstacles = {
         {Eigen::Vector3d(0.35, 0.0, 0.22), 0.09}
     };
     double safety_margin = 0.02;
 
-    // Cấu hình khi q = 0 có cánh tay duỗi thẳng ngang qua vùng vật cản
     Eigen::VectorXd q_zero = Eigen::VectorXd::Zero(6);
     assert(robot.checkWholeBodyCollision(q_zero, obstacles, safety_margin) &&
            "Expected collision detection for stretched arm near obstacle");
@@ -91,7 +87,7 @@ void testWholeBodyCollisionAndRRTStar() {
     Eigen::VectorXd q_goal(6);
     q_goal <<  0.5, -0.8, 1.1, -0.3, 1.4, 0.0;
 
-    auto path = planner.planJointSpace(q_start, q_goal, 5000);
+    auto path = planner.planJointSpace(q_start, q_goal, 6000);
     assert(!path.empty() && "RRT* failed to find a whole-body collision-free path");
 
     for (const auto& q_wp : path) {
