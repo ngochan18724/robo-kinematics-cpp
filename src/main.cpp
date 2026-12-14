@@ -1,4 +1,3 @@
-// src/main.cpp
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -26,7 +25,7 @@ int main() {
     Eigen::VectorXd q_max = Eigen::VectorXd::Constant(6,  M_PI);
     double safety_margin = 0.02;
 
-    RRTStar3D planner(robot, q_min, q_max, obstacles, 0.15, 0.35, safety_margin);
+    RRTStar3D planner(robot, q_min, q_max, obstacles, 0.20, 0.40, safety_margin);
 
     Eigen::Vector3d start_pos(0.35, -0.30, 0.35);
     Eigen::Vector3d goal_pos(0.35,  0.30, 0.35);
@@ -43,11 +42,9 @@ int main() {
         return -1;
     }
 
-    std::cout << "Dang lap ke hoach quy dao tranh va cham toan than...\n";
-    auto q_path = planner.planJointSpace(q_start, q_goal, 5000);
-
+    auto q_path = planner.planJointSpace(q_start, q_goal, 8000);
     if (q_path.empty()) {
-        std::cerr << "Khong tim thay quy dao an toan cho toan bo cac khau!\n";
+        std::cerr << "Khong tim thay quy dao an toan!\n";
         return -1;
     }
 
@@ -66,6 +63,6 @@ int main() {
     }
     file.close();
 
-    std::cout << "Hoan thanh! Da xuat " << step << " buoc quy dao an toan ra trajectory.csv\n";
+    std::cout << "Da xuat " << step << " buoc quy dao ra trajectory.csv\n";
     return 0;
 }
