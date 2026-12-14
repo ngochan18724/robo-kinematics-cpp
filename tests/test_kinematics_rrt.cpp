@@ -24,15 +24,34 @@ std::vector<double> makeDefaultRadii() {
 }
 
 void testForwardKinematics() {
-    Kinematics6DOF robot(makeDefaultDH(), makeDefaultRadii());
+    auto dh = makeDefaultDH();
+    Kinematics6DOF robot(dh, makeDefaultRadii());
     Eigen::VectorXd q = Eigen::VectorXd::Zero(6);
-    Eigen::Matrix4d T = robot.forwardKinematics(q);
+    Eigen::Matrix4d T_actual = robot.forwardKinematics(q);
 
-    Eigen::Vector3d expected_pos(0.65, 0.18, 0.05);
-    double pos_err = (T.block<3, 1>(0, 3) - expected_pos).norm();
+    // Tính tham chiếu trực tiếp từ công thức D-H chuẩn
+    Eigen::Matrix4d T_expected = Eigen::Matrix4d::Identity();
+    for (size_t i = 0; i < dh.size(); ++i) {
+        double ct = std::cos(dh[i].theta + q(i));
+        double st = std::sin(dh[i].theta + q(i));
+        double ca = std::cos(dh[i].alpha);
+        double sa = std::sin(dh[i].alpha);
 
-    assert(pos_err < 1e-6 && "Forward kinematics position mismatch");
-    std::cout << "[PASS] testForwardKinematics (pos_err = " << pos_err << ")\n";
+        Eigen::Matrix4d step_T;
+        step_T << ct, -st * ca,  st * sa, dh[i].a * ct,
+                  st,  ct * ca, -ct * sa, dh[i].a * st,
+                   0,       sa,       ca,      dh[i].d,
+                   0,        0,        0,      1;
+        T_expected *= step_T;
+    }
+
+    double pos_err = (T_actual.block<3, 1>(0, 3) - T_expected.block<3, 1>(0, 3)).norm();
+    double rot_err = (T_actual.block<3, 3>(0, 0) - T_expected.block<3, 3>(0, 0)).norm();
+
+    assert(pos_err < 1e-12 && "Forward kinematics position mismatch");
+    assert(rot_err < 1e-12 && "Forward kinematics orientation mismatch");
+    std::cout << "[PASS] testForwardKinematics (pos_err = " << pos_err
+              << ", rot_err = " << rot_err << ")\n";
 }
 
 void testInverseKinematics() {
