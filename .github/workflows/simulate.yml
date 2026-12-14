@@ -44,7 +44,10 @@ jobs:
         run: ./build/robo_tests
 
       - name: Run C++ simulation to generate trajectory.csv
-        run: ./build/robo_sim
+        run: |
+          set -e
+          ./build/robo_sim
+          ls -lh build/trajectory.csv
 
       - name: Set up Python and visualization dependencies
         uses: actions/setup-python@v5
@@ -64,6 +67,7 @@ jobs:
         with:
           name: robot-simulation-gif
           path: build/simulation.gif
+          
 
       - name: Commit updated simulation.gif to main
         run: |
