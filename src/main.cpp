@@ -1,51 +1,63 @@
-#include <iostream>
-#include <fstream>
-#include <vector>
+// src/main.cpp
 #include <cmath>
+#include <fstream>
+#include <iostream>
+#include <vector>
 #include "Kinematics6DOF.hpp"
 #include "RRTStar3D.hpp"
 
 int main() {
-    // 1. Cấu hình thông số D-H chuẩn mô phỏng cánh tay 6-DOF (tương tự UR5 thu nhỏ)
     std::vector<DHParam> dh = {
-        {0.0,   M_PI/2,  0.15, 0.0},
-        {0.35,  0.0,     0.0,  0.0},
-        {0.30,  0.0,     0.0,  0.0},
-        {0.0,   M_PI/2,  0.10, 0.0},
-        {0.0,  -M_PI/2,  0.10, 0.0},
-        {0.0,   0.0,     0.08, 0.0}
+        {0.0,   M_PI / 2.0,  0.15, 0.0},
+        {0.35,  0.0,         0.0,  0.0},
+        {0.30,  0.0,         0.0,  0.0},
+        {0.0,   M_PI / 2.0,  0.10, 0.0},
+        {0.0,  -M_PI / 2.0,  0.10, 0.0},
+        {0.0,   0.0,         0.08, 0.0}
     };
-    Kinematics6DOF robot(dh);
+    std::vector<double> link_radii = {0.035, 0.03, 0.028, 0.025, 0.022, 0.02};
+    Kinematics6DOF robot(dh, link_radii);
 
-    // 2. Thiết lập vật cản và tìm đường RRT* trong không gian 3D
     std::vector<SphereObstacle> obstacles = {
-        {Eigen::Vector3d(0.35, 0.0, 0.35), 0.12} // Quả cầu vật cản chắn giữa đường
+        {Eigen::Vector3d(0.35, 0.0, 0.25), 0.10}
     };
-    RRTStar3D planner(Eigen::Vector3d(-0.6, -0.6, 0.05), Eigen::Vector3d(0.6, 0.6, 0.8), obstacles, 0.04, 0.15);
 
-    Eigen::Vector3d start_pos(0.35, -0.35, 0.35);
-    Eigen::Vector3d goal_pos(0.35,  0.35, 0.35);
-    std::cout << "Dang tim quy dao bang RRT*...\n";
-    auto waypoints = planner.plan(start_pos, goal_pos);
+    Eigen::VectorXd q_min = Eigen::VectorXd::Constant(6, -M_PI);
+    Eigen::VectorXd q_max = Eigen::VectorXd::Constant(6,  M_PI);
+    double safety_margin = 0.02;
 
-    if (waypoints.empty()) {
-        std::cerr << "Khong tim thay duong di!\n";
+    RRTStar3D planner(robot, q_min, q_max, obstacles, 0.15, 0.35, safety_margin);
+
+    Eigen::Vector3d start_pos(0.35, -0.30, 0.35);
+    Eigen::Vector3d goal_pos(0.35,  0.30, 0.35);
+    Eigen::Matrix3d target_rot = Eigen::Matrix3d::Identity();
+
+    Eigen::VectorXd q_start(6);
+    q_start << -0.5, -0.8, 1.1, -0.3, 1.4, 0.0;
+    Eigen::VectorXd q_goal(6);
+    q_goal <<  0.5, -0.8, 1.1, -0.3, 1.4, 0.0;
+
+    if (!robot.inverseKinematics(start_pos, target_rot, q_start) ||
+        !robot.inverseKinematics(goal_pos, target_rot, q_goal)) {
+        std::cerr << "Khong giai duoc IK cho diem dau hoac diem cuoi!\n";
         return -1;
     }
 
-    // 3. Giải IK cho từng điểm trên quỹ đạo và xuất tọa độ các khớp ra CSV
-    std::ofstream file("trajectory.csv");
-    file << "step,j0_x,j0_y,j0_z,j1_x,j1_y,j1_z,j2_x,j2_y,j2_z,j3_x,j3_y,j3_z,j4_x,j4_y,j4_z,j5_x,j5_y,j5_z,j6_x,j6_y,j6_z\n";
+    std::cout << "Dang lap ke hoach quy dao tranh va cham toan than...\n";
+    auto q_path = planner.planJointSpace(q_start, q_goal, 5000);
 
-    Eigen::VectorXd q_curr(6);
-    q_curr << -0.5, -0.8, 1.2, -0.4, 1.5, 0.0; // Góc khớp khởi tạo
-    Eigen::Matrix3d target_rot = Eigen::Matrix3d::Identity();
+    if (q_path.empty()) {
+        std::cerr << "Khong tim thay quy dao an toan cho toan bo cac khau!\n";
+        return -1;
+    }
+
+    std::ofstream file("trajectory.csv");
+    file << "step,j0_x,j0_y,j0_z,j1_x,j1_y,j1_z,j2_x,j2_y,j2_z,"
+         << "j3_x,j3_y,j3_z,j4_x,j4_y,j4_z,j5_x,j5_y,j5_z,j6_x,j6_y,j6_z\n";
 
     int step = 0;
-    for (const auto& wp : waypoints) {
-        robot.inverseKinematics(wp, target_rot, q_curr);
-        auto joint_positions = robot.getJointPositions(q_curr);
-
+    for (const auto& q_wp : q_path) {
+        auto joint_positions = robot.getJointPositions(q_wp);
         file << step++;
         for (const auto& pos : joint_positions) {
             file << "," << pos.x() << "," << pos.y() << "," << pos.z();
@@ -53,6 +65,7 @@ int main() {
         file << "\n";
     }
     file.close();
-    std::cout << "Hoan thanh! Da xuat " << step << " buoc quy dao ra trajectory.csv\n";
+
+    std::cout << "Hoan thanh! Da xuat " << step << " buoc quy dao an toan ra trajectory.csv\n";
     return 0;
 }
